@@ -15,6 +15,9 @@ let A={c:[],sel:null};
 try{ A=Object.assign(A,JSON.parse(lire('auditions')||'{}')); }catch(e){}
 // une fiche envoyée depuis plus de 30 jours est effacée du téléphone
 A.c=(A.c||[]).filter(c=>!c.envoi || (Date.now()-Date.parse(c.envoi))<30*864e5);
+// une fiche reçue mais jamais notée disparaît 30 jours après l'audition
+A.c=A.c.filter(c=>!(c.recu && c.date && !c.n.some(n=>n.v) && (Date.now()-Date.parse(c.date))>30*864e5));
+let ATTENTE=null;
 let stockage=true;
 const garder=()=>{ try{ localStorage.setItem('acts-auditions',JSON.stringify(A)); }catch(e){ stockage=false; } };
 const moi=()=>lire('prof'), nom=()=>lire('prof-nom')||moi();
@@ -28,7 +31,7 @@ function poserNav(){ $('#nav').innerHTML=moi()?NAV:''; $('.hd h1').textContent='
 function entrer(){ $('#m').innerHTML=`<div class="card"><h3>Bienvenue</h3><p style="margin:0">Choisis ton prénom pour voir tes cours et noter les auditions. Ton choix reste sur ce téléphone.</p>
   <div class="choix">${PROFS.map(p=>`<button class="btn" data-p="${esc(p[0])}">${esc(p[0])}</button>`).join('')}</div>
   <label for="pAutre">Autre intervenant : prénom et nom</label><div class="ligne"><input id="pAutre" autocomplete="name"><button class="btn pri" id="pOk">Entrer</button></div></div>`+pied();
-  const ok=p=>{ if (!p) return; ecrire('prof',p); ecrire('prof-nom',p); ecrire('prof-tech',(PROFS.find(x=>x[0]===p)||[])[1]||''); poserNav(); vue='mescours'; aff(); };
+  const ok=p=>{ if (!p) return; ecrire('prof',p); ecrire('prof-nom',p); ecrire('prof-tech',(PROFS.find(x=>x[0]===p)||[])[1]||''); poserNav(); vue=ATTENTE?'candidats':'mescours'; aff(); };
   $$('[data-p]').forEach(b=>b.onclick=()=>ok(b.dataset.p)); $('#pOk').onclick=()=>ok($('#pAutre').value.trim()); }
 function sortir(){ ecrire('prof',''); poserNav(); vue='entrer'; aff(); }
 
@@ -48,22 +51,48 @@ function mescours(){ const auj=iso(new Date()), T=mesSeances(), L=T.filter(c=>c.
     h+='</div>'; }
   $('#m').innerHTML=h+pied(); brancherInstall(); }
 
+/* ---------- candidats retenus, reçus par courriel ---------- */
+// le lien du courriel porte les fiches après le # : cette partie de l'adresse n'est jamais envoyée au serveur
+const quand=c=>[c.date?jj(c.date).slice(0,5):'',c.h?hm(c.h):''].filter(Boolean).join(' à ');
+function lireCode(t){ const d=x=>{ const m=/(?:#C=|ACTSC1:)([\w-]+)/.exec(x); if (!m) return null;
+    try{ const o=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(m[1].replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0)))); return o.f==='acts-candidats'&&Array.isArray(o.c)&&o.c.length?o:null; }catch(e){ return null; } };
+  t=String(t||''); return d(t)||d(t.replace(/\s+/g,'')); }
+function recevoir(o){ let premier=null;
+  for (const x of o.c.slice(0,100)){ const T=k=>String(x[k]||'').slice(0,3000); if (!x.id||!x.nom) continue;
+    const d={prenom:T('prenom'),nom:T('nom'),niv:x.niv==='ESC2'?'ESC2':'ESC1',date:/^\d{4}-\d\d-\d\d$/.test(x.date)?x.date:'',h:T('h'),parcours:T('parcours'),videos:(Array.isArray(x.videos)?x.videos:[]).filter(u=>/^https:\/\//i.test(u)).slice(0,6),recu:1};
+    let c=A.c.find(y=>y.ref===T('id'));
+    if (c){ if (!c.signe) Object.assign(c,d); } else A.c.push(c={id:uid(),ref:T('id'),tech:tech(),n:[{},{},{},{}],avis:'',motif:'',signe:'',envoi:'',...d});
+    premier=premier||c; }
+  A.c.sort((a,b)=>((a.date||'9')+(a.h||'')).localeCompare((b.date||'9')+(b.h||''))); if (premier) A.sel=premier.id; garder(); }
+function candidats(){ if (!ATTENTE){ vue='auditions'; aff(); return; } const ios=/iphone|ipad|ipod/i.test(navigator.userAgent)&&!navigator.standalone;
+  $('#m').innerHTML=`<h2>Candidats retenus</h2><div class="card"><p style="margin:0 0 6px">La direction t’envoie ${ATTENTE.c.length} fiche${ATTENTE.c.length>1?'s':''}.</p>${ATTENTE.c.map(x=>`<div class="cr"><div><div class="tt">${esc(((x.prenom||'')+' '+(x.nom||'')).trim())}<span class="badge">${esc(x.niv||'')}</span></div><div class="pf">${esc(quand(x)||'Date à confirmer')}</div></div></div>`).join('')}
+    <div class="rang"><button class="btn pri" id="recOk">Ajouter à mes auditions</button><button class="btn" id="recNon">Annuler</button></div></div>
+    ${ios?'<div class="note">Si tu as déjà installé ACTS Profs sur ton iPhone, touche « Copier le code », ouvre l’appli, puis Auditions et « Coller un code ».<div class="rang"><button class="btn" id="recCopie">Copier le code</button></div></div>':''}`+pied();
+  $('#recOk').onclick=()=>{ recevoir(ATTENTE); ATTENTE=null; vue='auditions'; aff(); }; $('#recNon').onclick=()=>{ ATTENTE=null; vue='auditions'; aff(); };
+  if (ios) $('#recCopie').onclick=async e=>{ try{ await navigator.clipboard.writeText('ACTSC1:'+ATTENTE.code); e.target.textContent='Code copié'; }catch(x){ e.target.textContent='Copie le lien depuis le courriel'; } }; }
+function coller(){ $('#m').innerHTML=`<h2>Coller un code</h2><div class="card"><p style="margin:0">Copie le lien ou le code reçu par courriel, puis colle-le ici.</p><label for="colT">Lien ou code</label><textarea id="colT" rows="4"></textarea><div class="alerte" id="colE" role="status"></div><div class="rang"><button class="btn pri" id="colOk">Voir les fiches</button><button class="btn" id="colNon">Annuler</button></div></div>`+pied();
+  $('#colOk').onclick=()=>{ if (attendre($('#colT').value)) aff(); else $('#colE').textContent='Ce code est incomplet ou incorrect. Copie-le en entier depuis le courriel.'; }; $('#colNon').onclick=()=>{ vue='auditions'; aff(); }; }
+function attendre(t){ const o=lireCode(t); if (!o) return false; o.code=/(?:#C=|ACTSC1:)([\w-]+)/.exec(t.replace(/\s+/g,''))[1]; ATTENTE=o; vue=moi()?'candidats':'entrer'; return true; }
+function lireLien(){ if (!location.hash.startsWith('#C=')) return false; const ok=attendre(location.hash); try{ history.replaceState(null,'',location.pathname+location.search); }catch(e){} return ok; }
+window.addEventListener('hashchange',()=>{ if (lireLien() && D) aff(); });
+const fiche=c=>`<div class="card"><h3>${esc((c.prenom+' '+c.nom).trim())}<span class="badge">${esc(c.niv)}</span></h3><div class="lieu">Audition : ${esc(quand(c)||'date à confirmer')}</div>${c.parcours?`<p style="margin:10px 0 0;white-space:pre-line"><b>Parcours en danse</b>\n${esc(c.parcours)}</p>`:''}${c.videos.length?`<div class="rang">${c.videos.map((u,i)=>`<a class="btn" href="${esc(u)}" target="_blank" rel="noopener noreferrer">Vidéo${c.videos.length>1?' '+(i+1):''}</a>`).join('')}</div>`:''}`;
+
 /* ---------- auditions ---------- */
 const courant=()=>A.c.find(c=>c.id===A.sel)||A.c[0];
-const statut=c=>c.envoi?'envoyée':c.signe?'signée':'en cours';
+const statut=c=>c.envoi?'envoyée':c.signe?'signée':c.recu&&!c.n.some(n=>n.v)?(quand(c)||'à noter'):'en cours';
 function manques(c){ const M=[]; if (!c.prenom||!c.nom) M.push('le prénom et le nom du candidat'); if (!c.tech) M.push('ta technique');
   criteres(c).forEach(([k],i)=>{ const n=c.n[i]||{}; if (!n.v) M.push(`la note « ${k} » (ou « non vu »)`); else if (/[DEF]/.test(n.v) && !(n.o||'').trim()) M.push(`l’explication du ${n.v} en « ${k} »`); });
   if (!c.avis) M.push('ton avis'); else if (c.avis!=='Favorable' && !(c.motif||'').trim()) M.push('la raison de ton avis'); return M; }
 function nouveau(){ const c={id:uid(),prenom:'',nom:'',niv:'ESC1',date:iso(new Date()),tech:tech(),n:[{},{},{},{}],avis:'',motif:'',signe:'',envoi:''}; A.c.push(c); A.sel=c.id; garder(); auditions(); const e=$('#cPrenom'); if (e) e.focus(); }
 function auditions(){ const c=courant(); if (c) A.sel=c.id;
-  let h=`<div class="barre"><h2 style="flex:1;margin:0">Auditions</h2><button class="btn pri" id="plus">Ajouter un candidat</button></div>`;
+  let h=`<div class="barre"><h2 style="flex:1;margin:0">Auditions</h2><button class="btn" id="colle">Coller un code</button><button class="btn pri" id="plus">Ajouter</button></div>`;
   if (!stockage) h+=`<div class="modif">Ce navigateur ne garde pas les fiches : envoie-les avant de fermer l’appli.</div>`;
-  if (!c){ $('#m').innerHTML=h+`<div class="note"><b>Aucune fiche pour le moment.</b><br>Ajoute les candidats présents à ton cours. Tu passes de l’un à l’autre d’un toucher, et tout est gardé au fur et à mesure sur ce téléphone, même sans réseau.</div>`+pied(); $('#plus').onclick=nouveau; return; }
+  if (!c){ $('#m').innerHTML=h+`<div class="note"><b>Aucune fiche pour le moment.</b><br>Quand la direction t’envoie les candidats retenus, touche le lien du courriel : leurs fiches arrivent ici. Tu peux aussi ajouter un candidat toi-même. Tu passes de l’un à l’autre d’un toucher, et tout est gardé au fur et à mesure sur ce téléphone, même sans réseau.</div>`+pied(); $('#plus').onclick=nouveau; $('#colle').onclick=()=>{ vue='coller'; aff(); }; return; }
   h+=`<div class="cands" role="group" aria-label="Candidats">${A.c.map(x=>`<button data-c="${x.id}" class="${x===c?'on':''}" aria-pressed="${x===c}"><b>${esc((x.prenom+' '+x.nom).trim()||'Nouveau')}</b><small>${statut(x)}</small></button>`).join('')}</div>`;
   const fige=!!c.signe, dis=fige?' disabled':'';
-  h+=`<div class="card"><div class="duo"><div><label for="cPrenom">Prénom d’usage</label><input id="cPrenom" data-f="prenom" value="${esc(c.prenom)}"${dis}></div><div><label for="cNom">Nom</label><input id="cNom" data-f="nom" value="${esc(c.nom)}"${dis}></div>
-    <div><label for="cNiv">Entrée visée</label><select id="cNiv" data-f="niv"${dis}>${['ESC1','ESC2'].map(n=>`<option${n===c.niv?' selected':''}>${n}</option>`).join('')}</select></div><div><label for="cDate">Date</label><input id="cDate" type="date" data-f="date" value="${esc(c.date)}"${dis}></div></div>
-    <label for="cTech">Ta technique</label><select id="cTech" data-f="tech"${dis}><option value="">Choisir</option>${Object.keys(TECH).map(t=>`<option${t===c.tech?' selected':''}>${t}</option>`).join('')}</select></div>`;
+  h+=c.recu?fiche(c):`<div class="card"><div class="duo"><div><label for="cPrenom">Prénom d’usage</label><input id="cPrenom" data-f="prenom" value="${esc(c.prenom)}"${dis}></div><div><label for="cNom">Nom</label><input id="cNom" data-f="nom" value="${esc(c.nom)}"${dis}></div>
+    <div><label for="cNiv">Entrée visée</label><select id="cNiv" data-f="niv"${dis}>${['ESC1','ESC2'].map(n=>`<option${n===c.niv?' selected':''}>${n}</option>`).join('')}</select></div><div><label for="cDate">Date</label><input id="cDate" type="date" data-f="date" value="${esc(c.date)}"${dis}></div></div>`;
+  h+=`<label for="cTech">Ta technique</label><select id="cTech" data-f="tech"${dis}><option value="">Choisir</option>${Object.keys(TECH).map(t=>`<option${t===c.tech?' selected':''}>${t}</option>`).join('')}</select></div>`;
   criteres(c).forEach(([k,d],i)=>{ const n=c.n[i]||(c.n[i]={}); h+=`<div class="card crit"><h3>${esc(k)}</h3><div class="lieu">${esc(d)}</div>
     <div class="notes" role="group" aria-label="Note ${esc(k)}">${LETTRES.map(([l,m])=>`<button data-n="${i}" data-v2="${l}" title="${m}" aria-pressed="${n.v===l}" class="${n.v===l?'on':''}"${dis}>${l}</button>`).join('')}<button data-n="${i}" data-v2="non vu" aria-pressed="${n.v==='non vu'}" class="nv ${n.v==='non vu'?'on':''}"${dis}>Non vu</button></div>
     <div class="sens" id="sens${i}">${sens(n.v)}</div><label for="o${i}">Observation : un fait, pas un jugement</label><textarea id="o${i}" rows="2" data-o="${i}"${dis}>${esc(n.o||'')}</textarea><div class="alerte" id="al${i}" role="status">${alerte(n.o)}</div></div>`; });
@@ -71,7 +100,7 @@ function auditions(){ const c=courant(); if (c) A.sel=c.id;
     <label for="cMotif">Ce qui manque, ou pourquoi (sauf avis favorable)</label><textarea id="cMotif" rows="2" data-f="motif"${dis}>${esc(c.motif)}</textarea><div class="alerte" id="alM" role="status">${alerte(c.motif)}</div></div><div id="fin"></div>
     <div class="rang"><button class="btn" id="suppr">Supprimer cette fiche</button></div>`;
   $('#m').innerHTML=h+pied(); fin();
-  $('#plus').onclick=nouveau;
+  $('#plus').onclick=nouveau; $('#colle').onclick=()=>{ vue='coller'; aff(); };
   $$('[data-c]').forEach(b=>b.onclick=()=>{ A.sel=b.dataset.c; garder(); auditions(); window.scrollTo(0,0); });
   $$('[data-f]').forEach(e=>{ const f=()=>{ c[e.dataset.f]=e.value; if (e.dataset.f==='tech') ecrire('prof-tech',e.value); garder(); if (e.dataset.f==='motif') $('#alM').innerHTML=alerte(e.value); const b=$(`[data-c="${c.id}"] b`); if (b) b.textContent=(c.prenom+' '+c.nom).trim()||'Nouveau'; fin(); }; e.oninput=f; if (e.id==='cTech') e.onchange=()=>{ f(); auditions(); }; });
   $$('[data-n]').forEach(b=>b.onclick=()=>{ const i=+b.dataset.n; c.n[i].v=c.n[i].v===b.dataset.v2?'':b.dataset.v2; garder(); $$(`[data-n="${i}"]`).forEach(x=>{ const on=x.dataset.v2===c.n[i].v; x.classList.toggle('on',on); x.setAttribute('aria-pressed',on); }); $('#sens'+i).textContent=sens(c.n[i].v); fin(); });
@@ -89,14 +118,14 @@ function fin(){ const c=courant(), z=$('#fin'); if (!c||!z) return; const M=manq
     <p class="lieu" style="margin:10px 0 0">Ne dis rien du résultat au candidat : « La direction te répondra. »</p></div>`;
   const on=(s,f)=>{ const e=$(s); if (e) e.onclick=f; };
   const maintenant=()=>{ const d=new Date(); return iso(d)+'T'+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); };
-  on('#signer',()=>{ if (manques(c).length) return; c.signe=maintenant(); c.prof=nom(); garder(); auditions(); $('#fin').scrollIntoView({block:'center'}); });
+  on('#signer',()=>{ if (manques(c).length) return; c.signe=maintenant(); c.date=c.date||iso(new Date()); c.prof=nom(); garder(); auditions(); $('#fin').scrollIntoView({block:'center'}); });
   on('#rouvrir',()=>{ c.signe=''; garder(); auditions(); });
   on('#copier',async()=>{ const t=texte(c); try{ await navigator.clipboard.writeText(t); $('#copie').textContent='Texte copié : colle-le dans un message à la direction.'; }catch(e){ $('#copie').innerHTML='<textarea rows="8" readonly id="txt"></textarea>'; $('#txt').value=t; $('#txt').select(); } });
   on('#fait',()=>{ c.envoi=maintenant(); garder(); auditions(); $('#fin').scrollIntoView({block:'center'}); });
 }
 // texte lisible, suivi d'une ligne que le logiciel ACTS Scolarité pourra importer
 function texte(c){ const N=criteres(c).map(([k],i)=>({k,v:c.n[i].v,o:(c.n[i].o||'').trim()}));
-  const code=btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({f:'acts-audition',v:1,prenom:c.prenom.trim(),nom:c.nom.trim(),niv:c.niv,date:c.date,tech:c.tech,prof:c.prof,n:N,avis:c.avis,motif:c.motif.trim(),signe:c.signe}))));
+  const code=btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({f:'acts-audition',v:1,ref:c.ref||'',prenom:c.prenom.trim(),nom:c.nom.trim(),niv:c.niv,date:c.date,tech:c.tech,prof:c.prof,n:N,avis:c.avis,motif:c.motif.trim(),signe:c.signe}))));
   return `Audition ACTS – ${c.prenom.trim()} ${c.nom.trim()}\n${c.tech} – entrée visée : ${c.niv} – ${jj(c.date)}\n\n${N.map(x=>`${x.k} : ${x.v}${x.o?`\n   ${x.o}`:''}`).join('\n')}\n\nAvis : ${c.avis}${c.motif.trim()?`\n   ${c.motif.trim()}`:''}\n\nSigné : ${c.prof}, le ${jj(c.signe.slice(0,10))} à ${c.signe.slice(11).replace(':','h')}\n\nACTS1:${code}`; }
 const lien=c=>`mailto:${(D.ecole||{}).courriel||'contact@acts-dance.com'}?subject=${encodeURIComponent(`Audition – ${c.prenom.trim()} ${c.nom.trim()} – ${c.tech}`)}&body=${encodeURIComponent(texte(c))}`;
 
@@ -120,7 +149,7 @@ function absenceprof(){ const E=D.ecole||{}, L=mesSeances().filter(c=>c.date>=is
   $('#aGo').onclick=()=>{ const q=$('#aQuoi').value, c=$('#aCours').value, p=$('#aProp').value.trim(); location.href=`mailto:${E.courriel}?subject=${encodeURIComponent(`${q==='d’un retard'?'Retard':'Absence'} – ${nom()} – ${c}`)}&body=${encodeURIComponent(`Bonjour Frédéric,\n\nJe te préviens ${q} : ${c}.${p?'\n\n'+p:''}\n\n${nom()}`)}`; }; }
 
 /* ---------- branchement sur l'appli ---------- */
-window.VUES_PROFS={mescours,auditions,consignes,absenceprof,entrer};
+window.VUES_PROFS={mescours,auditions,consignes,absenceprof,entrer,candidats,coller};
 window.piedProfs=()=>moi()?'<div class="rang" style="justify-content:center;margin-top:20px"><button class="btn" data-esp>Changer de professeur</button></div>':'';
 document.addEventListener('click',e=>{ if (e.target.closest('[data-esp]')) sortir(); });
 const st=document.createElement('style'); st.textContent=`
@@ -135,5 +164,5 @@ const st=document.createElement('style'); st.textContent=`
 .coche{display:flex;align-items:center;gap:10px;color:var(--ink);font-size:15px;min-height:44px}.coche input{width:22px;height:22px;flex:none}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--rouge-txt);outline-offset:2px}`;
 document.head.append(st);
-poserNav(); vue=moi()?'mescours':'entrer'; charger();
+poserNav(); if (!lireLien()) vue=moi()?'mescours':'entrer'; charger();
 }
