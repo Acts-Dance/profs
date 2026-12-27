@@ -7,6 +7,9 @@ const TECH={Graham:'Centre, souffle, travail au sol, capacité à apprendre',Cla
 const COMMUNS=[['Variation','Mémoire, précision, musicalité'],['Improvisation','Présence, prise de risque, écriture personnelle'],['Travail en cours','Écoute, réaction aux corrections, respect']];
 const LETTRES=[['A','Excellent','nettement au-dessus de l’attendu à l’entrée'],['B','Très bien','solide'],['C','Bien','niveau attendu à l’entrée'],['D','Satisfaisant','fragile, mais progresse pendant le cours'],['E','Passable','minimum pour suivre, avec un soutien important'],['F','Insuffisant','ne peut pas suivre le cours à ce stade']];
 const AVIS=['Favorable','Réservé','Défavorable'];
+// codes d'accès personnels : seule leur empreinte (SHA-256) est ici ; les codes sont donnés par la direction. Changer un code = remplacer son empreinte.
+const CODES={"ab761aa9eb1086e87532dda2925e2f5e2239593444c2aa42690dc22dac597882": "Lucrezia", "dccefe21fbedda6b1eb172ed7b9c8b0cc2cdeb6abffa4ff0bbd3bea383d15129": "Pasqualina", "3c69ab244019b44c327db0ffa9b82cc2805391e6afb07c0382413682e400fd45": "Marie", "636e636556e268d3feb897d70efee5ccf69228b9c5f6173f9fa5c39a8bbd365a": "Adrien", "7e84cd85094811b9c019448354883f334a5c67d06ca77013a5a72c65faf41c61": "Lou-Ann", "0d17331439ea7cef1cf78482f10af4efb207b915e650dbb09bbc2d7f969cbdbe": "Emerentienne", "8ba0e803965f390428f7ec404c6f5a416c1fe5de8c90c83d138bb5c14c134fcf": "Frédéric"};
+const SEL='acts-profs-2026';
 // mots qui relèvent de la santé, de l'apparence, de l'origine ou du jugement : simple rappel, rien n'est bloqué
 const EVITER=/\b(instable|fragile psychologiquement|caract[ée]riel\w*|d[ée]pressi\w*|anorexi\w*|bipolaire|malade|maladie|handicap\w*|enceinte|grossesse|grosse?s?|maigre\w*|poids|surpoids|corps de danseu\w*|musulman\w*|juif|juive|chr[ée]tien\w*|arabe|r[ée]fugi[ée]\w*|ethnie|gentil\w*)(?![\wÀ-ÿ])/i;
 const jj=s=>{ const [a,m,j]=String(s).split('-'); return a&&m&&j?`${j}/${m}/${a}`:''; };
@@ -28,16 +31,22 @@ const criteres=c=>[[c.tech||tech()||'Technique',TECH[c.tech||tech()]||'Technique
 const NAV='<button data-v="mescours">Mes cours</button><button data-v="auditions">Auditions</button><button data-v="consignes">Consignes</button><button data-v="absenceprof">Absences</button><button data-v="semaine">Semaine</button><button data-v="almanach">Almanach</button><button data-v="contacts">Contacts</button>';
 function poserNav(){ $('#nav').innerHTML=moi()?NAV:''; $('.hd h1').textContent='ACTS Profs'; $('.hd small').textContent=moi()?nom():'École de danse contemporaine de Paris';
   $$('#nav button').forEach(b=>b.onclick=()=>{ vue=b.dataset.v; aff(); }); }
-function entrer(){ $('#m').innerHTML=`<div class="card"><h3>Bienvenue</h3><p style="margin:0">Choisis ton prénom pour voir tes cours et noter les auditions. Ton choix reste sur ce téléphone.</p>
-  <div class="choix">${PROFS.map(p=>`<button class="btn" data-p="${esc(p[0])}">${esc(p[0])}</button>`).join('')}</div>
-  <label for="pAutre">Autre intervenant : prénom et nom</label><div class="ligne"><input id="pAutre" autocomplete="name"><button class="btn pri" id="pOk">Entrer</button></div></div>`+pied();
-  const ok=p=>{ if (!p) return; confirmer(p); };
-  $$('[data-p]').forEach(b=>b.onclick=()=>ok(b.dataset.p)); $('#pOk').onclick=()=>ok($('#pAutre').value.trim()); }
-// le choix est définitif sur ce téléphone : on le fait confirmer une fois
-function confirmer(p){ $('#m').innerHTML=`<div class="card"><h3>Tu es bien ${esc(p)} ?</h3><p style="margin:0">Ce choix est définitif sur ce téléphone : tu ne pourras plus le changer ensuite.</p>
-  <div class="rang"><button class="btn pri" id="pOui">Oui, c’est moi</button><button class="btn" id="pNon">Retour</button></div></div>`+pied();
-  $('#pOui').onclick=()=>{ ecrire('prof',p); ecrire('prof-nom',p); ecrire('prof-tech',(PROFS.find(x=>x[0]===p)||[])[1]||''); poserNav(); vue=ATTENTE?'candidats':'mescours'; aff(); };
-  $('#pNon').onclick=()=>entrer(); }
+async function empreinte(c){ const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(SEL+':'+c)); return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join(''); }
+// accès par code personnel : le code désigne le professeur (choix définitif) ; un code retiré de la liste bloque l'appli à la prochaine ouverture
+function entrer(){ $('#m').innerHTML=`<div class="card"><h3>Bienvenue</h3><p style="margin:0">Pour utiliser l’appli, tape le code personnel que la direction de ACTS t’a donné. Tu ne le taperas qu’une fois sur ce téléphone.</p>
+  <label for="pCode">Code d’accès</label><div class="ligne"><input id="pCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 chiffres"><button class="btn pri" id="pOk">Entrer</button></div>
+  <p id="pErr" class="lieu" style="color:var(--rouge-txt);display:none;margin:8px 0 0"></p>
+  <p class="lieu" style="margin:12px 0 0">Pas de code ? Demande-le à Frédéric.</p></div>`+pied();
+  const essai=async()=>{ const err=$('#pErr'), att=+(lire('code-attente')||0);
+    if (Date.now()<att){ err.textContent='Trop d’essais. Réessaie dans une minute.'; err.style.display='block'; return; }
+    const c=$('#pCode').value.replace(/\D/g,''); if (c.length!==6){ err.textContent='Le code a 6 chiffres.'; err.style.display='block'; return; }
+    const h=await empreinte(c), p=CODES[h];
+    if (!p){ const n=+(lire('code-rate')||0)+1; ecrire('code-rate',String(n)); if (n>=5){ ecrire('code-rate','0'); ecrire('code-attente',String(Date.now()+60000)); }
+      err.textContent='Code inconnu. Vérifie les chiffres.'; err.style.display='block'; return; }
+    ecrire('code-rate','0'); ecrire('code',h); ecrire('prof',p); ecrire('prof-nom',p); ecrire('prof-tech',(PROFS.find(x=>x[0]===p)||[])[1]||''); poserNav(); vue=ATTENTE?'candidats':'mescours'; aff(); };
+  $('#pOk').onclick=essai; $('#pCode').onkeydown=e=>{ if (e.key==='Enter') essai(); }; }
+// sans code valable (ancienne installation ou code changé), on repasse par l'écran du code
+if (moi() && !CODES[lire('code')||'']){ ecrire('prof',''); ecrire('prof-nom',''); }
 
 /* ---------- mes cours ---------- */
 function mesSeances(){ const cle=moi().split(' ')[0].toLowerCase(), L=[];

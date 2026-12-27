@@ -181,7 +181,10 @@ async function charger(){
     try { const r=await fetch(u,{cache:'no-cache'}); if (r.ok){ D=await r.json(); break; } } catch(e){} }
   if (!D){ $('#m').innerHTML='<div class="note">Impossible de charger le planning. Vérifie ta connexion, puis rouvre l’appli.</div>'; return; }
   $('#edtCss').textContent=D.edtCss||''; lireVus(); aff(); }
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+// mise à jour automatique : l'appli vérifie s'il y a une nouvelle version à chaque retour au premier plan et se recharge d'elle-même
+if ('serviceWorker' in navigator){ const avant=!!navigator.serviceWorker.controller; let fait=false;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{ if (avant && !fait){ fait=true; location.reload(); } });
+  navigator.serviceWorker.register('sw.js').then(r=>{ document.addEventListener('visibilitychange',()=>{ if (document.visibilityState==='visible') r.update().catch(()=>{}); }); }).catch(()=>{}); }
 </script>
 <script src="profs.js"></script>
 </body>
