@@ -177,7 +177,7 @@ function almanach(){
 function contacts(){ const E=D.ecole||{};
   $('#m').innerHTML=`<div class="card"><h3>${esc(E.nom||'ACTS')}</h3><p style="margin:6px 0 0">Courriel : <a href="mailto:${esc(E.courriel)}">${esc(E.courriel)}</a>${E.site?`<br>Site : <a href="https://${esc(E.site.replace(/^https?:\/\//,''))}" target="_blank" rel="noopener">${esc(E.site.replace(/^https?:\/\//,''))}</a>`:''}</p></div>
     ${(D.salles||[]).map(s=>`<div class="card"><h3>${esc(s.nom)}</h3><p style="margin:4px 0 8px">${esc(s.adresse)}</p><a class="btn" href="${carteUrl(s.adresse)}" target="_blank" rel="noopener" style="text-decoration:none;display:inline-block">Plan et itinéraire</a></div>`).join('')}`+pied(); }
-const pied=()=>`${piedProfs()}<div class="pied">${D&&D.genere?`Planning mis à jour le ${dt(D.genere.slice(0,10)).getDate()} ${MOIS[dt(D.genere.slice(0,10)).getMonth()]} ${D.genere.slice(0,4)}<br>`:''}ACTS / École de danse contemporaine de Paris®<br>Version 2.1.13</div>`;
+const pied=()=>`${piedProfs()}<div class="pied">${D&&D.genere?`Planning mis à jour le ${dt(D.genere.slice(0,10)).getDate()} ${MOIS[dt(D.genere.slice(0,10)).getMonth()]} ${D.genere.slice(0,4)}<br>`:''}ACTS / École de danse contemporaine de Paris®<br>Version 2.1.14</div>`;
 window.addEventListener('beforeinstallprompt', e=>{ e.preventDefault(); window.__promptInstall=e; if (D && vue==='mescours') aff(); });
 window.addEventListener('appinstalled', ()=>{ ecrire('install-vu','1'); if (D && vue==='mescours') aff(); });
 $$('#nav button').forEach(b=>b.onclick=()=>{ vue=b.dataset.v; aff(); });
