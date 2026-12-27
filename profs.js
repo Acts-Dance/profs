@@ -1,4 +1,4 @@
-// Appli ACTS Profs : mes cours, notation des auditions, consignes, absences des élèves.
+// Appli ACTS Profs : mes cours, notation des auditions, consignes, absences des élèves, trombinoscope (chiffré).
 // Aucune donnée de candidat n'est publiée : les fiches restent sur le téléphone du professeur jusqu'à l'envoi par courriel.
 'use strict';
 {
@@ -7,9 +7,6 @@ const TECH={Graham:'Centre, souffle, travail au sol, capacité à apprendre',Cla
 const COMMUNS=[['Variation','Mémoire, précision, musicalité'],['Improvisation','Présence, prise de risque, écriture personnelle'],['Travail en cours','Écoute, réaction aux corrections, respect']];
 const LETTRES=[['A','Excellent','nettement au-dessus de l’attendu à l’entrée'],['B','Très bien','solide'],['C','Bien','niveau attendu à l’entrée'],['D','Satisfaisant','fragile, mais progresse pendant le cours'],['E','Passable','minimum pour suivre, avec un soutien important'],['F','Insuffisant','ne peut pas suivre le cours à ce stade']];
 const AVIS=['Favorable','Réservé','Défavorable'];
-// codes d'accès personnels : seule leur empreinte (SHA-256) est ici ; les codes sont donnés par la direction. Changer un code = remplacer son empreinte.
-const CODES={"ab761aa9eb1086e87532dda2925e2f5e2239593444c2aa42690dc22dac597882": "Lucrezia", "dccefe21fbedda6b1eb172ed7b9c8b0cc2cdeb6abffa4ff0bbd3bea383d15129": "Pasqualina", "3c69ab244019b44c327db0ffa9b82cc2805391e6afb07c0382413682e400fd45": "Marie", "636e636556e268d3feb897d70efee5ccf69228b9c5f6173f9fa5c39a8bbd365a": "Adrien", "7e84cd85094811b9c019448354883f334a5c67d06ca77013a5a72c65faf41c61": "Lou-Ann", "0d17331439ea7cef1cf78482f10af4efb207b915e650dbb09bbc2d7f969cbdbe": "Emerentienne", "8ba0e803965f390428f7ec404c6f5a416c1fe5de8c90c83d138bb5c14c134fcf": "Frédéric"};
-const SEL='acts-profs-2026';
 // mots qui relèvent de la santé, de l'apparence, de l'origine ou du jugement : simple rappel, rien n'est bloqué
 const EVITER=/\b(instable|fragile psychologiquement|caract[ée]riel\w*|d[ée]pressi\w*|anorexi\w*|bipolaire|malade|maladie|handicap\w*|enceinte|grossesse|grosse?s?|maigre\w*|poids|surpoids|corps de danseu\w*|musulman\w*|juif|juive|chr[ée]tien\w*|arabe|r[ée]fugi[ée]\w*|ethnie|gentil\w*)(?![\wÀ-ÿ])/i;
 const jj=s=>{ const [a,m,j]=String(s).split('-'); return a&&m&&j?`${j}/${m}/${a}`:''; };
@@ -28,25 +25,50 @@ const tech=()=>lire('prof-tech')||(PROFS.find(p=>p[0]===moi())||[])[1]||'';
 const criteres=c=>[[c.tech||tech()||'Technique',TECH[c.tech||tech()]||'Technique du cours']].concat(COMMUNS);
 
 /* ---------- navigation ---------- */
-const NAV='<button data-v="mescours">Mes cours</button><button data-v="auditions">Auditions</button><button data-v="consignes">Consignes</button><button data-v="absenceprof">Absences</button><button data-v="semaine">Semaine</button><button data-v="almanach">Almanach</button><button data-v="contacts">Contacts</button>';
+const NAV='<button data-v="mescours">Mes cours</button><button data-v="auditions">Auditions</button><button data-v="consignes">Consignes</button><button data-v="absenceprof">Absences</button><button data-v="trombi">Trombi</button><button data-v="semaine">Semaine</button><button data-v="almanach">Almanach</button><button data-v="contacts">Contacts</button>';
 function poserNav(){ $('#nav').innerHTML=moi()?NAV:''; $('.hd h1').textContent='ACTS Profs'; $('.hd small').textContent=moi()?nom():'École de danse contemporaine de Paris';
   $$('#nav button').forEach(b=>b.onclick=()=>{ vue=b.dataset.v; aff(); }); }
-async function empreinte(c){ const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(SEL+':'+c)); return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join(''); }
-// accès par code personnel : le code désigne le professeur (choix définitif) ; un code retiré de la liste bloque l'appli à la prochaine ouverture
+// ---- accès et trombinoscope chiffrés ----
+// trombi.enc contient les prénoms d'usage et les photos des élèves, chiffrés (AES-GCM) avec une clé K.
+// K est elle-même chiffrée avec le code personnel de chaque prof (PBKDF2-SHA256). Le bon code ouvre K et désigne le prof.
+const b64u8=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)), u8b64=u=>btoa(String.fromCharCode(...u));
+let TROMBI=null, ENC=null;
+async function lireEnc(){ if (ENC) return ENC; const r=await fetch('trombi.enc',{cache:'no-cache'}); if (!r.ok) throw new Error('trombi'); ENC=await r.json(); return ENC; }
+async function ouvrirCle(code){ const e=await lireEnc();
+  const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(code),'PBKDF2',false,['deriveKey']);
+  const W=await crypto.subtle.deriveKey({name:'PBKDF2',salt:b64u8(e.sel),iterations:e.it,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt']);
+  for (const [p,c] of Object.entries(e.cles)){ try{ const k=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64u8(c.iv),additionalData:new TextEncoder().encode(p)},W,b64u8(c.ct)); return {p,k:new Uint8Array(k)}; }catch(x){} }
+  return null; }
+async function ouvrirTrombi(){ const c=lire('cle'); if (!c) return false;
+  try{ const e=await lireEnc(), K=await crypto.subtle.importKey('raw',b64u8(c),'AES-GCM',false,['decrypt']);
+    TROMBI=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b64u8(e.iv)},K,b64u8(e.ct)))); return true; }
+  catch(x){ return null; } } // null : clé changée par la direction → il faut retaper son code
 function entrer(){ $('#m').innerHTML=`<div class="card"><h3>Bienvenue</h3><p style="margin:0">Pour utiliser l’appli, tape le code personnel que la direction de ACTS t’a donné. Tu ne le taperas qu’une fois sur ce téléphone.</p>
-  <label for="pCode">Code d’accès</label><div class="ligne"><input id="pCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 chiffres"><button class="btn pri" id="pOk">Entrer</button></div>
+  <label for="pCode">Code d’accès</label><div class="ligne"><input id="pCode" type="text" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" placeholder="xxxx-xxxx-xxxx"><button class="btn pri" id="pOk">Entrer</button></div>
   <p id="pErr" class="lieu" style="color:var(--rouge-txt);display:none;margin:8px 0 0"></p>
   <p class="lieu" style="margin:12px 0 0">Pas de code ? Demande-le à Frédéric.</p></div>`+pied();
-  const essai=async()=>{ const err=$('#pErr'), att=+(lire('code-attente')||0);
+  const essai=async()=>{ const err=$('#pErr'), att=+(lire('code-attente')||0), bt=$('#pOk');
     if (Date.now()<att){ err.textContent='Trop d’essais. Réessaie dans une minute.'; err.style.display='block'; return; }
-    const c=$('#pCode').value.replace(/\D/g,''); if (c.length!==6){ err.textContent='Le code a 6 chiffres.'; err.style.display='block'; return; }
-    const h=await empreinte(c), p=CODES[h];
-    if (!p){ const n=+(lire('code-rate')||0)+1; ecrire('code-rate',String(n)); if (n>=5){ ecrire('code-rate','0'); ecrire('code-attente',String(Date.now()+60000)); }
-      err.textContent='Code inconnu. Vérifie les chiffres.'; err.style.display='block'; return; }
-    ecrire('code-rate','0'); ecrire('code',h); ecrire('prof',p); ecrire('prof-nom',p); ecrire('prof-tech',(PROFS.find(x=>x[0]===p)||[])[1]||''); poserNav(); vue=ATTENTE?'candidats':'mescours'; aff(); };
+    const c=$('#pCode').value.replace(/[\s\-–]/g,''); if (c.length!==12){ err.textContent='Le code a 12 caractères (tirets non comptés). Respecte majuscules et minuscules.'; err.style.display='block'; return; }
+    bt.disabled=true; bt.textContent='…'; err.textContent='Vérification…'; err.style.display='block';
+    let o=null; try{ o=await ouvrirCle(c); }catch(x){ err.textContent='Connexion nécessaire pour la première ouverture.'; bt.disabled=false; bt.textContent='Entrer'; return; }
+    bt.disabled=false; bt.textContent='Entrer';
+    if (!o){ const n=+(lire('code-rate')||0)+1; ecrire('code-rate',String(n)); if (n>=5){ ecrire('code-rate','0'); ecrire('code-attente',String(Date.now()+60000)); }
+      err.textContent='Code inconnu. Vérifie chaque caractère, majuscules et minuscules comprises.'; return; }
+    const p=o.p; ecrire('code-rate','0'); ecrire('cle',u8b64(o.k)); ecrire('prof',p); ecrire('prof-nom',p); ecrire('prof-tech',(PROFS.find(x=>x[0]===p)||[])[1]||'');
+    await ouvrirTrombi(); poserNav(); vue=ATTENTE?'candidats':'mescours'; aff(); };
   $('#pOk').onclick=essai; $('#pCode').onkeydown=e=>{ if (e.key==='Enter') essai(); }; }
-// sans code valable (ancienne installation ou code changé), on repasse par l'écran du code
-if (moi() && !CODES[lire('code')||'']){ ecrire('prof',''); ecrire('prof-nom',''); }
+// sans clé (installation d'avant le trombinoscope) ou clé changée : on repasse une fois par l'écran du code
+if (moi() && !lire('cle')){ ecrire('prof',''); ecrire('prof-nom',''); }
+if (lire('cle')) ouvrirTrombi().then(ok=>{ if (ok===null){ ecrire('cle',''); ecrire('prof',''); ecrire('prof-nom',''); if (typeof D!=='undefined' && D){ poserNav(); vue='entrer'; aff(); } }
+  else if (ok && typeof D!=='undefined' && D && ['trombi','absenceprof'].includes(vue)) aff(); });
+
+/* ---------- trombinoscope ---------- */
+const PROMOS_T=L=>[...new Set(L.map(e=>e.c||''))].sort();
+function trombi(){ if (!TROMBI){ $('#m').innerHTML='<div class="note">Chargement du trombinoscope…</div>'+pied(); return; }
+  const L=TROMBI.eleves||[];
+  $('#m').innerHTML=`<h2>Trombinoscope ${esc(TROMBI.saison||'')}</h2><p class="lieu" style="margin:0 0 10px">Réservé aux professeurs de ACTS. Ne fais pas de capture d’écran et ne transmets pas ces photos.</p>`
+   +PROMOS_T(L).map(pr=>`<h3 class="mois">${esc(pr)}</h3><div class="trombi">${L.filter(e=>e.c===pr).map(e=>`<figure>${e.ph?`<img src="${e.ph}" alt="">`:'<div class="sansph"></div>'}<figcaption>${esc(e.p)}</figcaption></figure>`).join('')}</div>`).join('')+pied(); }
 
 /* ---------- mes cours ---------- */
 function mesSeances(){ const cle=moi().split(' ')[0].toLowerCase(), L=[];
@@ -156,10 +178,10 @@ function consignes(){ $('#m').innerHTML=`<h2>Consignes d’audition</h2>
 // liste des élèves : prénom d'usage et promotion seulement (champ « eleves » de donnees.json, publié par ACTS Scolarité)
 function absenceprof(){ const E=D.ecole||{}, auj=iso(new Date());
   const passe=mesSeances().filter(c=>c.date<=auj).slice(-10).reverse();
-  const EL=(D.eleves||[]).filter(e=>e&&e.p), PROMOS=[...new Set(EL.map(e=>e.c||''))].sort();
-  const choixEleve=EL.length
-    ? `<select id="aEl"><option value="">Choisir</option>${PROMOS.map(pr=>`<optgroup label="${esc(pr||'Autres')}">${EL.filter(e=>(e.c||'')===pr).sort((a,b)=>a.p.localeCompare(b.p,'fr')).map(e=>`<option value="${esc(e.p+(e.c?' ('+e.c+')':''))}">${esc(e.p)}</option>`).join('')}</optgroup>`).join('')}</select>`
-    : `<input id="aEl" placeholder="Prénom de l’élève" autocomplete="off">`;
+  const EL=(TROMBI&&TROMBI.eleves&&TROMBI.eleves.length?TROMBI.eleves:(D.eleves||[])).filter(e=>e&&e.p), PROMOS=PROMOS_T(EL), photos=EL.some(e=>e.ph);
+  const choixEleve=!EL.length ? `<input id="aEl" placeholder="Prénom de l’élève" autocomplete="off">`
+    : photos ? `<input type="hidden" id="aEl" value=""><div class="choixel">${PROMOS.map(pr=>`<div class="mois">${esc(pr)}</div><div class="els">${EL.filter(e=>e.c===pr).map(e=>`<button type="button" data-el="${esc(e.p+' ('+e.c+')')}">${e.ph?`<img src="${e.ph}" alt="">`:'<span class="sansph"></span>'}<span>${esc(e.p)}</span></button>`).join('')}</div>`).join('')}</div>`
+    : `<select id="aEl"><option value="">Choisir</option>${PROMOS.map(pr=>`<optgroup label="${esc(pr||'Autres')}">${EL.filter(e=>(e.c||'')===pr).sort((a,b)=>a.p.localeCompare(b.p,'fr')).map(e=>`<option value="${esc(e.p+(e.c?' ('+e.c+')':''))}">${esc(e.p)}</option>`).join('')}</optgroup>`).join('')}</select>`;
   $('#m').innerHTML=`<h2>Signaler une absence</h2><div class="card"><p style="margin:0">Pour signaler l’absence ou le retard d’un élève. Le courriel part de ta messagerie vers ${esc(E.courriel)}.</p>
    <label for="aEl">Élève</label>${choixEleve}
    <label for="aQuoi">Motif</label><select id="aQuoi"><option>Absent(e)</option><option>En retard</option><option>Parti(e) avant la fin</option></select>
@@ -168,14 +190,17 @@ function absenceprof(){ const E=D.ecole||{}, auj=iso(new Date());
    <p id="aErr" class="lieu" style="color:var(--rouge-txt);display:none;margin:8px 0 0">Choisis l’élève.</p>
    <div style="margin-top:16px"><button class="btn pri" id="aGo" style="width:100%;padding:13px">Préparer le courriel</button></div></div>`+pied();
   $('#aEl').oninput=$('#aEl').onchange=()=>{ $('#aErr').style.display='none'; };
+  $$('[data-el]').forEach(b=>b.onclick=()=>{ $$('[data-el]').forEach(x=>x.classList.remove('on')); b.classList.add('on'); $('#aEl').value=b.dataset.el; $('#aErr').style.display='none'; });
   $('#aGo').onclick=()=>{ const el=$('#aEl').value.trim(); if (!el){ $('#aErr').style.display='block'; return; }
     const q=$('#aQuoi').value, c=$('#aCours').value, p=$('#aProp').value.trim();
     location.href=`mailto:${E.courriel}?subject=${encodeURIComponent(`${q} – ${el} – ${c}`)}&body=${encodeURIComponent(`Bonjour Frédéric,\n\nÉlève : ${el}\n${q}\nCours : ${c}${p?'\n\n'+p:''}\n\n${nom()}`)}`; }; }
 
 /* ---------- branchement sur l'appli ---------- */
-window.VUES_PROFS={mescours,auditions,consignes,absenceprof,entrer,candidats,coller};
+window.VUES_PROFS={mescours,auditions,consignes,absenceprof,trombi,entrer,candidats,coller};
 window.piedProfs=()=>'';
 const st=document.createElement('style'); st.textContent=`
+.trombi{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:6px 0 14px}.trombi figure{margin:0;text-align:center}.trombi img,.trombi .sansph{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:10px;background:var(--line);display:block}.trombi figcaption{font:500 14px var(--titre);margin-top:4px}
+.els{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:4px 0 10px}.els button{display:flex;flex-direction:column;align-items:center;gap:4px;border:2px solid var(--line);border-radius:12px;background:var(--champ);padding:6px 4px;color:var(--ink);font:14px Arial}.els img,.els .sansph{width:58px;height:58px;border-radius:50%;object-fit:cover;background:var(--line);display:block}.els button.on{border-color:var(--red);background:var(--red);color:#fff}
 .choix{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.ligne{display:flex;gap:8px}.ligne input{flex:1;min-width:0}
 .duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px}.duo label{margin-top:4px}.duo>div:nth-child(n+3) label{margin-top:12px}
 .mois{margin:14px 0 2px;color:var(--rouge-txt)}.mois:first-child{margin-top:0}.cr .hr .pf{font-weight:400}
