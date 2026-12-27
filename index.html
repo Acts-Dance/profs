@@ -187,5 +187,18 @@ if ('serviceWorker' in navigator){ const avant=!!navigator.serviceWorker.control
   navigator.serviceWorker.register('sw.js').then(r=>{ document.addEventListener('visibilitychange',()=>{ if (document.visibilityState==='visible') r.update().catch(()=>{}); }); }).catch(()=>{}); }
 </script>
 <script src="profs.js"></script>
+<script>
+// glisser du pouce vers la gauche ou la droite = onglet suivant ou précédent (sauf dans une zone qui défile elle-même de côté, comme l'almanach)
+(()=>{ let x0=0,y0=0,t0=0,ok=false;
+  const defile=el=>{ for (let e=el; e && e.id!=='m'; e=e.parentElement){ const s=getComputedStyle(e); if (/(auto|scroll)/.test(s.overflowX) && e.scrollWidth>e.clientWidth+2) return true; } return false; };
+  const m=document.getElementById('m');
+  m.addEventListener('touchstart',e=>{ if (e.touches.length!==1){ ok=false; return; } const t=e.touches[0]; x0=t.clientX; y0=t.clientY; t0=Date.now(); ok=!defile(e.target) && !e.target.closest('input,textarea,select'); },{passive:true});
+  m.addEventListener('touchend',e=>{ if (!ok) return; ok=false; const t=e.changedTouches[0], dx=t.clientX-x0, dy=t.clientY-y0;
+    if (Math.abs(dx)<70 || Math.abs(dy)>Math.abs(dx)*0.6 || Date.now()-t0>700) return;
+    const B=[...document.querySelectorAll('#nav button')]; if (!B.length) return;
+    const i=B.findIndex(b=>b.dataset.v===vue), j=i+(dx<0?1:-1); if (i<0 || j<0 || j>=B.length) return;
+    B[j].click(); B[j].scrollIntoView({inline:'center',block:'nearest',behavior:'smooth'}); },{passive:true});
+})();
+</script>
 </body>
 </html>
