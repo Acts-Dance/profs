@@ -1,4 +1,4 @@
-// Appli ACTS Profs : mes cours, notation des auditions, consignes, absence.
+// Appli ACTS Profs : mes cours, notation des auditions, consignes, absences des élèves.
 // Aucune donnée de candidat n'est publiée : les fiches restent sur le téléphone du professeur jusqu'à l'envoi par courriel.
 'use strict';
 {
@@ -25,15 +25,19 @@ const tech=()=>lire('prof-tech')||(PROFS.find(p=>p[0]===moi())||[])[1]||'';
 const criteres=c=>[[c.tech||tech()||'Technique',TECH[c.tech||tech()]||'Technique du cours']].concat(COMMUNS);
 
 /* ---------- navigation ---------- */
-const NAV='<button data-v="mescours">Mes cours</button><button data-v="auditions">Auditions</button><button data-v="consignes">Consignes</button><button data-v="absenceprof">Absence</button><button data-v="semaine">Semaine</button><button data-v="almanach">Almanach</button><button data-v="contacts">Contacts</button>';
+const NAV='<button data-v="mescours">Mes cours</button><button data-v="auditions">Auditions</button><button data-v="consignes">Consignes</button><button data-v="absenceprof">Absences</button><button data-v="semaine">Semaine</button><button data-v="almanach">Almanach</button><button data-v="contacts">Contacts</button>';
 function poserNav(){ $('#nav').innerHTML=moi()?NAV:''; $('.hd h1').textContent='ACTS Profs'; $('.hd small').textContent=moi()?nom():'École de danse contemporaine de Paris';
   $$('#nav button').forEach(b=>b.onclick=()=>{ vue=b.dataset.v; aff(); }); }
 function entrer(){ $('#m').innerHTML=`<div class="card"><h3>Bienvenue</h3><p style="margin:0">Choisis ton prénom pour voir tes cours et noter les auditions. Ton choix reste sur ce téléphone.</p>
   <div class="choix">${PROFS.map(p=>`<button class="btn" data-p="${esc(p[0])}">${esc(p[0])}</button>`).join('')}</div>
   <label for="pAutre">Autre intervenant : prénom et nom</label><div class="ligne"><input id="pAutre" autocomplete="name"><button class="btn pri" id="pOk">Entrer</button></div></div>`+pied();
-  const ok=p=>{ if (!p) return; ecrire('prof',p); ecrire('prof-nom',p); ecrire('prof-tech',(PROFS.find(x=>x[0]===p)||[])[1]||''); poserNav(); vue=ATTENTE?'candidats':'mescours'; aff(); };
+  const ok=p=>{ if (!p) return; confirmer(p); };
   $$('[data-p]').forEach(b=>b.onclick=()=>ok(b.dataset.p)); $('#pOk').onclick=()=>ok($('#pAutre').value.trim()); }
-function sortir(){ ecrire('prof',''); poserNav(); vue='entrer'; aff(); }
+// le choix est définitif sur ce téléphone : on le fait confirmer une fois
+function confirmer(p){ $('#m').innerHTML=`<div class="card"><h3>Tu es bien ${esc(p)} ?</h3><p style="margin:0">Ce choix est définitif sur ce téléphone : tu ne pourras plus le changer ensuite.</p>
+  <div class="rang"><button class="btn pri" id="pOui">Oui, c’est moi</button><button class="btn" id="pNon">Retour</button></div></div>`+pied();
+  $('#pOui').onclick=()=>{ ecrire('prof',p); ecrire('prof-nom',p); ecrire('prof-tech',(PROFS.find(x=>x[0]===p)||[])[1]||''); poserNav(); vue=ATTENTE?'candidats':'mescours'; aff(); };
+  $('#pNon').onclick=()=>entrer(); }
 
 /* ---------- mes cours ---------- */
 function mesSeances(){ const cle=moi().split(' ')[0].toLowerCase(), L=[];
@@ -139,19 +143,29 @@ function consignes(){ $('#m').innerHTML=`<h2>Consignes d’audition</h2>
   <div class="card"><h3>Ni demandé, ni écrit</h3><p style="margin:0">Santé physique ou psychique, blessures, traitement, grossesse, poids, apparence. Origine, communauté, religion, opinions, situation familiale ou financière. Si le candidat en parle de lui-même, écoute, n’écris rien et reviens au travail.</p></div>
   <div class="card auj"><h3>Douleur ou malaise</h3><p style="margin:0">Arrête l’exercice, préviens la direction et appelle le <a href="tel:15">15</a> en cas d’urgence. Dans la fiche, écris seulement « exercice non évalué ».</p></div>`+pied(); }
 
-/* ---------- absence ou retard ---------- */
-function absenceprof(){ const E=D.ecole||{}, L=mesSeances().filter(c=>c.date>=iso(new Date())).slice(0,12);
-  $('#m').innerHTML=`<h2>Prévenir d’une absence</h2><div class="card"><p style="margin:0">Le courriel part de ta messagerie vers ${esc(E.courriel)}. En cas d’urgence le jour même, appelle aussi la direction.</p>
-   <label for="aQuoi">Je préviens</label><select id="aQuoi"><option>d’une absence</option><option>d’un retard</option></select>
-   <label for="aCours">Cours concerné</label><select id="aCours">${L.map(c=>`<option>${esc(jourLong(c.date))}, ${esc(hm(c.d))}–${esc(hm(c.f))}, ${esc(c.t)}${c.g?' '+esc(c.g):''}</option>`).join('')}<option>Autre (à préciser)</option></select>
-   <label for="aProp">Précision ou proposition de remplacement (facultatif)</label><textarea id="aProp" rows="3"></textarea>
+/* ---------- absences et retards des élèves ---------- */
+// liste des élèves : prénom d'usage et promotion seulement (champ « eleves » de donnees.json, publié par ACTS Scolarité)
+function absenceprof(){ const E=D.ecole||{}, auj=iso(new Date());
+  const passe=mesSeances().filter(c=>c.date<=auj).slice(-10).reverse();
+  const EL=(D.eleves||[]).filter(e=>e&&e.p), PROMOS=[...new Set(EL.map(e=>e.c||''))].sort();
+  const choixEleve=EL.length
+    ? `<select id="aEl"><option value="">Choisir</option>${PROMOS.map(pr=>`<optgroup label="${esc(pr||'Autres')}">${EL.filter(e=>(e.c||'')===pr).sort((a,b)=>a.p.localeCompare(b.p,'fr')).map(e=>`<option value="${esc(e.p+(e.c?' ('+e.c+')':''))}">${esc(e.p)}</option>`).join('')}</optgroup>`).join('')}</select>`
+    : `<input id="aEl" placeholder="Prénom de l’élève" autocomplete="off">`;
+  $('#m').innerHTML=`<h2>Signaler une absence</h2><div class="card"><p style="margin:0">Pour signaler l’absence ou le retard d’un élève. Le courriel part de ta messagerie vers ${esc(E.courriel)}.</p>
+   <label for="aEl">Élève</label>${choixEleve}
+   <label for="aQuoi">Motif</label><select id="aQuoi"><option>Absent(e)</option><option>En retard</option><option>Parti(e) avant la fin</option></select>
+   <label for="aCours">Cours</label><select id="aCours">${passe.map(c=>`<option>${esc(jourLong(c.date))}, ${esc(hm(c.d))}–${esc(hm(c.f))}, ${esc(c.t)}${c.g?' '+esc(c.g):''}</option>`).join('')}<option>Autre (à préciser)</option></select>
+   <label for="aProp">Précision (facultatif)</label><textarea id="aProp" rows="3" placeholder="Par exemple : arrivé(e) à 9 h 40"></textarea>
+   <p id="aErr" class="lieu" style="color:var(--rouge-txt);display:none;margin:8px 0 0">Choisis l’élève.</p>
    <div style="margin-top:16px"><button class="btn pri" id="aGo" style="width:100%;padding:13px">Préparer le courriel</button></div></div>`+pied();
-  $('#aGo').onclick=()=>{ const q=$('#aQuoi').value, c=$('#aCours').value, p=$('#aProp').value.trim(); location.href=`mailto:${E.courriel}?subject=${encodeURIComponent(`${q==='d’un retard'?'Retard':'Absence'} – ${nom()} – ${c}`)}&body=${encodeURIComponent(`Bonjour Frédéric,\n\nJe te préviens ${q} : ${c}.${p?'\n\n'+p:''}\n\n${nom()}`)}`; }; }
+  $('#aEl').oninput=$('#aEl').onchange=()=>{ $('#aErr').style.display='none'; };
+  $('#aGo').onclick=()=>{ const el=$('#aEl').value.trim(); if (!el){ $('#aErr').style.display='block'; return; }
+    const q=$('#aQuoi').value, c=$('#aCours').value, p=$('#aProp').value.trim();
+    location.href=`mailto:${E.courriel}?subject=${encodeURIComponent(`${q} – ${el} – ${c}`)}&body=${encodeURIComponent(`Bonjour Frédéric,\n\nÉlève : ${el}\n${q}\nCours : ${c}${p?'\n\n'+p:''}\n\n${nom()}`)}`; }; }
 
 /* ---------- branchement sur l'appli ---------- */
 window.VUES_PROFS={mescours,auditions,consignes,absenceprof,entrer,candidats,coller};
-window.piedProfs=()=>moi()?'<div class="rang" style="justify-content:center;margin-top:20px"><button class="btn" data-esp>Changer de professeur</button></div>':'';
-document.addEventListener('click',e=>{ if (e.target.closest('[data-esp]')) sortir(); });
+window.piedProfs=()=>'';
 const st=document.createElement('style'); st.textContent=`
 .choix{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.ligne{display:flex;gap:8px}.ligne input{flex:1;min-width:0}
 .duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px}.duo label{margin-top:4px}.duo>div:nth-child(n+3) label{margin-top:12px}
