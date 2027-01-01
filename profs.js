@@ -25,7 +25,7 @@ const tech=()=>lire('prof-tech')||(PROFS.find(p=>p[0]===moi())||[])[1]||'';
 const criteres=c=>[[c.tech||tech()||'Technique',TECH[c.tech||tech()]||'Technique du cours']].concat(COMMUNS);
 
 /* ---------- navigation ---------- */
-const NAV='<button data-v="mescours">Mes cours</button><button data-v="auditions">Auditions</button><button data-v="consignes">Consignes</button><button data-v="absenceprof">Absences</button><button data-v="trombi">Trombi</button><button data-v="semaine">Semaine</button><button data-v="almanach">Almanach</button><button data-v="contacts">Contacts</button>';
+const NAV='<button data-v="mescours">Mes cours</button><button data-v="auditions">Auditions</button><button data-v="consignes">Consignes</button><button data-v="absenceprof">Absences</button><button data-v="trombi">Trombi</button><button data-v="semaine">Semaine</button><button data-v="almanach">Almanach</button><button data-v="reglements">Règlements</button><button data-v="contacts">Contacts</button>';
 function poserNav(){ $('#nav').innerHTML=moi()?NAV:''; $('.hd h1').textContent='ACTS Profs'; $('.hd small').textContent=moi()?nom():'École de danse contemporaine de Paris';
   $$('#nav button').forEach(b=>b.onclick=()=>{ vue=b.dataset.v; aff(); }); }
 // ---- accès et trombinoscope chiffrés ----
@@ -158,7 +158,7 @@ function fin(){ const c=courant(), z=$('#fin'); if (!c||!z) return; const M=manq
   on('#copier',async()=>{ const t=texte(c); try{ await navigator.clipboard.writeText(t); $('#copie').textContent='Texte copié : colle-le dans un message à la direction.'; }catch(e){ $('#copie').innerHTML='<textarea rows="8" readonly id="txt"></textarea>'; $('#txt').value=t; $('#txt').select(); } });
   on('#fait',()=>{ c.envoi=maintenant(); garder(); auditions(); $('#fin').scrollIntoView({block:'center'}); });
 }
-// texte lisible, suivi d'une ligne que le logiciel ACTS Scolarité pourra importer
+// texte lisible, suivi d'une ligne que le logiciel ACTS Management pourra importer
 function texte(c){ const N=criteres(c).map(([k],i)=>({k,v:c.n[i].v,o:(c.n[i].o||'').trim()}));
   const code=btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({f:'acts-audition',v:1,ref:c.ref||'',prenom:c.prenom.trim(),nom:c.nom.trim(),niv:c.niv,date:c.date,tech:c.tech,prof:c.prof,n:N,avis:c.avis,motif:c.motif.trim(),signe:c.signe}))));
   return `Audition ACTS – ${c.prenom.trim()} ${c.nom.trim()}\n${c.tech} – entrée visée : ${c.niv} – ${jj(c.date)}\n\n${N.map(x=>`${x.k} : ${x.v}${x.o?`\n   ${x.o}`:''}`).join('\n')}\n\nAvis : ${c.avis}${c.motif.trim()?`\n   ${c.motif.trim()}`:''}\n\nSigné : ${c.prof}, le ${jj(c.signe.slice(0,10))} à ${c.signe.slice(11).replace(':','h')}\n\nACTS1:${code}`; }
@@ -175,7 +175,7 @@ function consignes(){ $('#m').innerHTML=`<h2>Consignes d’audition</h2>
   <div class="card auj"><h3>Douleur ou malaise</h3><p style="margin:0">Arrête l’exercice, préviens la direction et appelle le <a href="tel:15">15</a> en cas d’urgence. Dans la fiche, écris seulement « exercice non évalué ».</p></div>`+pied(); }
 
 /* ---------- absences et retards des élèves ---------- */
-// liste des élèves : prénom d'usage et promotion seulement (champ « eleves » de donnees.json, publié par ACTS Scolarité)
+// liste des élèves : prénom d'usage et promotion seulement (champ « eleves » de donnees.json, publié par ACTS Management)
 function absenceprof(){ const E=D.ecole||{}, auj=iso(new Date());
   const passe=mesSeances().filter(c=>c.date<=auj).slice(-10).reverse();
   const EL=(TROMBI&&TROMBI.eleves&&TROMBI.eleves.length?TROMBI.eleves:(D.eleves||[])).filter(e=>e&&e.p), PROMOS=PROMOS_T(EL), photos=EL.some(e=>e.ph);
